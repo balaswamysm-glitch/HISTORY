@@ -1,0 +1,345 @@
+<script type="text/javascript">
+        var gk_isXlsx = false;
+        var gk_xlsxFileLookup = {};
+        var gk_fileData = {};
+        function filledCell(cell) {
+          return cell !== '' && cell != null;
+        }
+        function loadFileData(filename) {
+        if (gk_isXlsx && gk_xlsxFileLookup[filename]) {
+            try {
+                var workbook = XLSX.read(gk_fileData[filename], { type: 'base64' });
+                var firstSheetName = workbook.SheetNames[0];
+                var worksheet = workbook.Sheets[firstSheetName];
+
+                // Convert sheet to JSON to filter blank rows
+                var jsonData = XLSX.utils.sheet_to_json(worksheet, { header: 1, blankrows: false, defval: '' });
+                // Filter out blank rows (rows where all cells are empty, null, or undefined)
+                var filteredData = jsonData.filter(row => row.some(filledCell));
+
+                // Heuristic to find the header row by ignoring rows with fewer filled cells than the next row
+                var headerRowIndex = filteredData.findIndex((row, index) =>
+                  row.filter(filledCell).length >= filteredData[index + 1]?.filter(filledCell).length
+                );
+                // Fallback
+                if (headerRowIndex === -1 || headerRowIndex > 25) {
+                  headerRowIndex = 0;
+                }
+
+                // Convert filtered JSON back to CSV
+                var csv = XLSX.utils.aoa_to_sheet(filteredData.slice(headerRowIndex)); // Create a new sheet from filtered array of arrays
+                csv = XLSX.utils.sheet_to_csv(csv, { header: 1 });
+                return csv;
+            } catch (e) {
+                console.error(e);
+                return "";
+            }
+        }
+        return gk_fileData[filename] || "";
+        }
+        </script><!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Japan and China History Quiz</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    .hidden { display: none; }
+    .timer-bar { width: 100%; height: 10px; background: #e0e0e0; }
+    .timer-progress { height: 100%; background: #4caf50; transition: width 45s linear; }
+    .question-card { transition: opacity 0.5s; }
+    .correct { background-color: #4caf50; color: white; }
+    .wrong { background-color: #f44336; color: white; }
+  </style>
+</head>
+<body class="bg-gray-100 flex items-center justify-center min-h-screen">
+  <div id="quiz-container" class="bg-white p-6 rounded-lg shadow-lg w-full max-w-2xl">
+    <!-- Start Screen -->
+    <div id="start-screen" class="text-center">
+      <h1 class="text-2xl font-bold mb-4">Japan and China History Quiz</h1>
+      <p class="mb-4">Enter your details to begin. You can only take the quiz once per name.</p>
+      <input id="name-input" type="text" placeholder="Your Name" class="border p-2 mb-2 w-full rounded" required>
+      <input id="email-input" type="email" placeholder="Your Email" class="border p-2 mb-4 w-full rounded" required>
+      <button id="start-btn" class="bg-blue-500 text-white px-4 py-2 rounded hover:bg-blue-600">Start Quiz</button>
+    </div>
+
+    <!-- Quiz Screen -->
+    <div id="quiz-screen" class="hidden">
+      <div class="flex justify-between mb-4">
+        <h2 class="text-xl font-semibold">Question <span id="question-number"></span> of 70</h2>
+        <div class="flex items-center">
+          <span class="mr-2">Time Left: <span id="timer">45</span>s</span>
+          <div class="timer-bar"><div id="timer-progress" class="timer-progress"></div></div>
+        </div>
+      </div>
+      <div id="question-text" class="mb-4"></div>
+      <div id="options" class="space-y-2"></div>
+      <div id="explanation" class="mt-4 p-4 bg-gray-100 rounded hidden"></div>
+      <div class="flex justify-between mt-4">
+        <button id="back-btn" class="bg-gray-300 px-4 py-2 rounded hover:bg-gray-400">Back</button>
+        <button id="email-progress-btn" class="bg-yellow-500 text-white px-4 py-2 rounded hover:bg-yellow-600">Email Progress</button>
+        <button id="next-btn" class="bg-blue-500 text-white px-4 py-2 rounded hover:bg-blue-600">Next</button>
+      </div>
+    </div>
+
+    <!-- Results Screen -->
+    <div id="results-screen" class="hidden text-center">
+      <h1 class="text-2xl font-bold mb-4">Quiz Completed!</h1>
+      <p>Your Score: <span id="score"></span>/70</p>
+      <p>Percentage: <span id="percentage"></span>%</p>
+      <button id="email-results-btn" class="bg-green-500 text-white px-4 py-2 rounded hover:bg-green-600 mt-4">Email Results</button>
+    </div>
+  </div>
+
+  <script>
+    // Fisher-Yates shuffle function
+    function shuffleArray(array) {
+      for (let i = array.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [array[i], array[j]] = [array[j], array[i]];
+      }
+      return array;
+    }
+
+    // Original questions array
+    const originalQuestions = [
+      { question: "What was Japan like in its earliest period, with people living as hunter-gatherers and making pottery?", options: ["Jomon Period", "Yayoi Period", "Kofun Period", "Asuka Period"], answer: 0, explanation: "The Jomon Period was when early people in Japan hunted, fished, gathered plants, and made cord-marked pottery, showing adaptation to island life." },
+      { question: "In which period did rice farming and metal tools come to Japan from nearby lands?", options: ["Jomon Period", "Yayoi Period", "Nara Period", "Heian Period"], answer: 1, explanation: "The Yayoi Period brought rice farming, bronze, and iron tools, leading to settled villages and more organized society." },
+      { question: "What period in Japan saw the building of large burial mounds and the start of a unified state?", options: ["Kofun Period", "Asuka Period", "Muromachi Period", "Edo Period"], answer: 0, explanation: "The Kofun Period had huge keyhole-shaped tombs for leaders and laid the foundation for Japan's imperial family and Shinto religion." },
+      { question: "Buddhism and Chinese ideas like writing came to Japan during which period?", options: ["Nara Period", "Heian Period", "Asuka Period", "Kamakura Period"], answer: 2, explanation: "The Asuka Period introduced Buddhism from Korea, along with Chinese art, writing, and government systems, blending with local traditions." },
+      { question: "Japan's first permanent capital was set up in which period, with grand temples?", options: ["Nara Period", "Heian Period", "Azuchi-Momoyama Period", "Meiji Period"], answer: 0, explanation: "The Nara Period had a capital modeled after China's, with laws, histories, and big Buddhist temples like one with a Great Buddha statue." },
+      { question: "Which period was Japan's golden age of culture, with poetry and literature flourishing in a new capital?", options: ["Kamakura Period", "Muromachi Period", "Heian Period", "Edo Period"], answer: 2, explanation: "The Heian Period moved the capital to what is now Kyoto, where nobles created art, poetry, and the world's first novel." },
+      { question: "Samurai rose to power and a military government started in which period?", options: ["Kamakura Period", "Azuchi-Momoyama Period", "Meiji Period", "Modern Japan"], answer: 0, explanation: "The Kamakura Period saw the first shogunate, with samurai repelling invasions and Zen Buddhism becoming popular for discipline." },
+      { question: "Despite wars, tea ceremonies and theater grew in which period?", options: ["Edo Period", "Muromachi Period", "Asuka Period", "Nara Period"], answer: 1, explanation: "The Muromachi Period balanced civil wars with cultural growth, like tea ceremonies and Noh theater, influenced by Zen Buddhism." },
+      { question: "Which period saw Japan unified by powerful leaders building grand castles?", options: ["Kamakura Period", "Azuchi-Momoyama Period", "Edo Period", "Meiji Period"], answer: 1, explanation: "The Azuchi-Momoyama Period had leaders unifying Japan, building castles, and increasing trade with Europeans." },
+      { question: "Japan isolated itself but grew its culture during which period?", options: ["Heian Period", "Edo Period", "Meiji Period", "Kofun Period"], answer: 1, explanation: "The Edo Period saw Japan close its doors to most foreigners, fostering unique arts like kabuki and ukiyo-e under a strict social order." },
+      { question: "Which period saw Japan modernize rapidly with trains and factories?", options: ["Edo Period", "Meiji Period", "Nara Period", "Modern Japan"], answer: 1, explanation: "The Meiji Period transformed Japan with Western-style reforms, building railways, factories, and a modern military." },
+      { question: "What made Japan famous globally after rebuilding from a major war?", options: ["Samurai and castles", "Anime and technology", "Tea ceremonies", "Buddhist temples"], answer: 1, explanation: "After World War II, Japan's anime, video games, and tech like bullet trains made it a global cultural and economic leader." },
+      { question: "What code did samurai follow, emphasizing honor and loyalty?", options: ["Shinto", "Bushido", "Zen", "Sakoku"], answer: 1, explanation: "Bushido was the samurai code of bravery, loyalty, and honor, shaping Japan's warrior culture and inspiring stories worldwide." },
+      { question: "What Japanese invention wowed the world as a super-fast train?", options: ["Walkman", "Shinkansen", "Karaoke", "PlayStation"], answer: 1, explanation: "The Shinkansen, or bullet train, showed Japan's engineering skills, connecting cities quickly and inspiring other countries." },
+      { question: "What Japanese cultural export tells stories through cartoons?", options: ["Manga", "Anime", "Kabuki", "Ikebana"], answer: 1, explanation: "Anime, like Pokémon, shares Japanese stories globally, blending old themes like samurai with modern creativity." },
+      { question: "When did Europeans first arrive in Japan, bringing guns?", options: ["Asuka Period", "Muromachi Period", "Azuchi-Momoyama Period", "Edo Period"], answer: 2, explanation: "Portuguese traders arrived during the Azuchi-Momoyama Period, introducing guns that changed samurai warfare." },
+      { question: "What policy made Japan a 'locked country' for over 200 years?", options: ["Bushido", "Sakoku", "Meiji Restoration", "Shinto"], answer: 1, explanation: "Sakoku was the Edo Period policy limiting foreign contact, helping Japan develop a unique culture." },
+      { question: "Who forced Japan to open its ports with 'Black Ships'?", options: ["British traders", "Dutch merchants", "American Commodore", "French navy"], answer: 2, explanation: "An American Commodore used 'Black Ships' to open Japan's ports, ending isolation and sparking modernization." },
+      { question: "What made Japan's culture unique compared to neighbors like China?", options: ["Land borders", "Island geography", "Many emperors", "Foreign invasions"], answer: 1, explanation: "Japan's island geography allowed it to develop a distinct culture, separate from mainland neighbors like China." },
+      { question: "What ancient Chinese river was key to early farming?", options: ["Yangtze River", "Yellow River", "Pearl River", "Mekong River"], answer: 1, explanation: "The Yellow River supported early Chinese farming, leading to villages and the growth of civilization." },
+      { question: "What was China's first historically verified dynasty known for bronze tools?", options: ["Xia Dynasty", "Shang Dynasty", "Zhou Dynasty", "Qin Dynasty"], answer: 1, explanation: "The Shang Dynasty used bronze tools and early writing on bones, marking the start of recorded Chinese history." },
+      { question: "Which Chinese dynasty introduced the Mandate of Heaven?", options: ["Shang Dynasty", "Zhou Dynasty", "Han Dynasty", "Tang Dynasty"], answer: 1, explanation: "The Zhou Dynasty's Mandate of Heaven justified rule by divine right, influencing Chinese governance for centuries." },
+      { question: "Who united China and started the Great Wall?", options: ["First Qin Emperor", "Han Emperor", "Tang Emperor", "Ming Emperor"], answer: 0, explanation: "The first Qin Emperor unified China and began the Great Wall to protect against invaders." },
+      { question: "Which Chinese dynasty was a golden age with the Silk Road?", options: ["Qin Dynasty", "Han Dynasty", "Song Dynasty", "Yuan Dynasty"], answer: 1, explanation: "The Han Dynasty opened the Silk Road, trading silk and inventing paper, boosting China's global influence." },
+      { question: "What dynasty was a cultural high point with poetry and a huge capital?", options: ["Tang Dynasty", "Song Dynasty", "Ming Dynasty", "Qing Dynasty"], answer: 0, explanation: "The Tang Dynasty's capital was a global hub, with thriving poetry, art, and trade." },
+      { question: "Which dynasty saw Mongols rule China?", options: ["Song Dynasty", "Yuan Dynasty", "Ming Dynasty", "Qing Dynasty"], answer: 1, explanation: "The Yuan Dynasty, led by Mongols, integrated China into a vast empire, boosting Silk Road trade." },
+      { question: "Which dynasty built the Forbidden City?", options: ["Yuan Dynasty", "Ming Dynasty", "Qing Dynasty", "Han Dynasty"], answer: 1, explanation: "The Ming Dynasty built the Forbidden City, a grand palace for emperors, showing China's wealth." },
+      { question: "What was China's last imperial dynasty?", options: ["Tang Dynasty", "Song Dynasty", "Ming Dynasty", "Qing Dynasty"], answer: 3, explanation: "The Qing Dynasty, ruled by the Manchu, was China's last imperial dynasty before the republic." },
+      { question: "What Chinese invention made writing and sharing stories easier?", options: ["Gunpowder", "Compass", "Paper", "Silk"], answer: 2, explanation: "Paper, invented in the Han Dynasty, revolutionized writing and spread knowledge worldwide." },
+      { question: "What Chinese trade route connected Asia to Europe?", options: ["Great Wall", "Silk Road", "Grand Canal", "Forbidden City"], answer: 1, explanation: "The Silk Road linked China to Europe, trading silk, tea, and ideas across continents." },
+      { question: "What ended China's imperial rule?", options: ["Boxer Rebellion", "1911 Revolution", "Long March", "Cultural Revolution"], answer: 1, explanation: "The 1911 Revolution overthrew the Qing Dynasty, establishing a republic and ending emperors." },
+      { question: "Who founded the People's Republic of China?", options: ["Sun Yat-sen", "Mao Zedong", "Chiang Kai-shek", "Deng Xiaoping"], answer: 1, explanation: "Mao Zedong established the People's Republic of China, marking the start of communist rule." },
+      { question: "What Chinese symbol is protected in bamboo forests?", options: ["Dragon", "Panda", "Phoenix", "Tiger"], answer: 1, explanation: "Pandas, living in China's bamboo forests, are a national symbol and globally loved." },
+      { question: "What massive structure protected China from invaders?", options: ["Forbidden City", "Great Wall", "Terracotta Army", "Silk Road"], answer: 1, explanation: "The Great Wall, started by the Qin and strengthened by the Ming, guarded China from northern tribes." },
+      { question: "What Chinese philosophy emphasized kindness and respect?", options: ["Daoism", "Confucianism", "Legalism", "Buddhism"], answer: 1, explanation: "Confucianism, from the Zhou Dynasty, taught respect and good behavior, shaping Chinese culture." },
+      { question: "What rebellion weakened the Qing Dynasty and involved foreign aid?", options: ["Boxer Rebellion", "Taiping Rebellion", "1911 Revolution", "Long March"], answer: 1, explanation: "The Taiping Rebellion saw foreign powers help the Qing, increasing their influence over China." },
+      { question: "What war saw Japan defeat China, gaining new territories?", options: ["Opium War", "Sino-Japanese War", "Boxer Rebellion", "World War II"], answer: 1, explanation: "The Sino-Japanese War showed Japan's rising power, taking territories like Taiwan from China." },
+      { question: "What event saw eight nations invade China to stop anti-foreign attacks?", options: ["Opium War", "Taiping Rebellion", "Boxer Rebellion", "1911 Revolution"], answer: 2, explanation: "The Boxer Rebellion had foreigners crush an anti-foreign movement, further weakening China." },
+      { question: "Who was the 'Father of Modern China' for starting the 1911 Revolution?", options: ["Mao Zedong", "Sun Yat-sen", "Chiang Kai-shek", "Deng Xiaoping"], answer: 1, explanation: "Sun Yat-sen led the 1911 Revolution, ending the Qing and founding the Republic of China." },
+      { question: "What was Sun Yat-sen's idea to unify China against foreign control?", options: ["Democracy", "Nationalism", "People's Livelihood", "Communism"], answer: 1, explanation: "Nationalism, part of Sun's Three Principles, aimed to unify China and end foreign domination." },
+      { question: "What Sun Yat-sen principle focused on economic equality?", options: ["Nationalism", "Democracy", "People's Livelihood", "Socialism"], answer: 2, explanation: "People's Livelihood proposed land reform and state-led growth to reduce inequality." },
+      { question: "What was Sun Yat-sen's group that planned the 1911 Revolution?", options: ["Kuomintang", "Tongmenghui", "CCP", "Red Guards"], answer: 1, explanation: "The Tongmenghui, formed by Sun, united revolutionaries to overthrow the Qing Dynasty." },
+      { question: "What policy redistributed land to Chinese peasants after 1949?", options: ["Great Leap Forward", "Land Reform", "Cultural Revolution", "Five-Year Plan"], answer: 1, explanation: "Land Reform gave land from landlords to peasants, strengthening communist support." },
+      { question: "What Mao Zedong policy aimed to rapidly industrialize China?", options: ["Land Reform", "Great Leap Forward", "Cultural Revolution", "Long March"], answer: 1, explanation: "The Great Leap Forward tried to boost industry but led to famine and economic issues." },
+      { question: "What Mao policy caused chaos by purging traditional elements?", options: ["Land Reform", "Great Leap Forward", "Cultural Revolution", "Five-Year Plan"], answer: 2, explanation: "The Cultural Revolution attacked old ideas, disrupting society but reinforcing Mao's power." },
+      { question: "What CCP retreat helped Mao gain leadership?", options: ["Boxer Rebellion", "Long March", "1911 Revolution", "Taiping Rebellion"], answer: 1, explanation: "The Long March ensured CCP survival and made Mao the leader, spreading communist ideas." },
+      { question: "What war forced a temporary CCP-KMT alliance?", options: ["Sino-Japanese War", "Opium War", "World War I", "Civil War"], answer: 0, explanation: "The Sino-Japanese War led to a CCP-KMT alliance to fight Japan, boosting CCP support." },
+      { question: "What Chinese city was a global trade hub in the Tang Dynasty?", options: ["Beijing", "Shanghai", "Chang'an", "Guangzhou"], answer: 2, explanation: "Chang'an, the Tang capital, was a bustling center for trade, art, and culture." },
+      { question: "What Chinese dynasty saw maritime expeditions to distant lands?", options: ["Han Dynasty", "Tang Dynasty", "Ming Dynasty", "Qing Dynasty"], answer: 2, explanation: "The Ming Dynasty sent ships far abroad, showing China's naval power." },
+      { question: "What Japanese period saw the rise of kabuki theater?", options: ["Heian Period", "Edo Period", "Meiji Period", "Kamakura Period"], answer: 1, explanation: "The Edo Period's peace allowed arts like kabuki theater to flourish." },
+      { question: "What Chinese invention helped explorers navigate?", options: ["Paper", "Gunpowder", "Compass", "Printing"], answer: 2, explanation: "The compass, from the Song Dynasty, aided navigation and global exploration." },
+      { question: "What Japanese leader restored imperial rule to modernize?", options: ["Shogun", "Emperor Meiji", "Samurai", "Tokugawa"], answer: 1, explanation: "Emperor Meiji led reforms to modernize Japan, ending shogunate rule." },
+      { question: "What Chinese rebellion opposed foreign influence and Christianity?", options: ["Taiping Rebellion", "Boxer Rebellion", "1911 Revolution", "Long March"], answer: 1, explanation: "The Boxer Rebellion fought against foreign control, but was crushed by eight nations." },
+      { question: "What Japanese art form is known for colorful woodblock prints?", options: ["Anime", "Ukiyo-e", "Ikebana", "Noh theater"], answer: 1, explanation: "Ukiyo-e, from the Edo Period, created vibrant prints that influenced global art." },
+      { question: "What Chinese dynasty standardized writing and currency?", options: ["Qin Dynasty", "Han Dynasty", "Tang Dynasty", "Song Dynasty"], answer: 0, explanation: "The Qin Dynasty unified China with standard writing, weights, and currency." },
+      { question: "What Japanese religion worships nature spirits?", options: ["Buddhism", "Shinto", "Confucianism", "Zen"], answer: 1, explanation: "Shinto, Japan's native religion, honors nature spirits and ancestors." },
+      { question: "What Chinese leader introduced market reforms after Mao?", options: ["Sun Yat-sen", "Chiang Kai-shek", "Deng Xiaoping", "Mao Zedong"], answer: 2, explanation: "Deng Xiaoping's reforms opened China's economy, boosting growth." },
+      { question: "What Japanese period saw the first novel written?", options: ["Nara Period", "Heian Period", "Kamakura Period", "Edo Period"], answer: 1, explanation: "The Heian Period produced the world's first novel, a cultural milestone." },
+      { question: "What Chinese animal is a symbol of conservation?", options: ["Dragon", "Panda", "Crane", "Tiger"], answer: 1, explanation: "Pandas are a Chinese symbol, protected through conservation efforts." },
+      { question: "What Japanese invention allows singing with music tracks?", options: ["Walkman", "Karaoke", "Shinkansen", "PlayStation"], answer: 1, explanation: "Karaoke, invented in Japan, became a global way to enjoy singing." },
+      { question: "What Chinese dynasty was known for Neo-Confucianism?", options: ["Tang Dynasty", "Song Dynasty", "Yuan Dynasty", "Qing Dynasty"], answer: 1, explanation: "The Song Dynasty developed Neo-Confucianism, shaping Chinese thought." },
+      { question: "What Japanese policy ended with Western ships arriving?", options: ["Bushido", "Sakoku", "Meiji Restoration", "Shinto"], answer: 1, explanation: "Sakoku ended when Western ships forced Japan to open trade." },
+      { question: "What Chinese war saw Western powers force open ports?", options: ["Sino-Japanese War", "Opium War", "Boxer Rebellion", "Civil War"], answer: 1, explanation: "The Opium War forced China to open ports, weakening its control." },
+      { question: "What Japanese culture emphasizes group harmony?", options: ["Bushido", "Wa", "Zen", "Sakoku"], answer: 1, explanation: "Wa, or harmony, is central to Japanese culture, promoting teamwork." },
+      { question: "What Chinese leader trained under Sun Yat-sen?", options: ["Mao Zedong", "Chiang Kai-shek", "Deng Xiaoping", "Zhou Enlai"], answer: 1, explanation: "Chiang Kai-shek trained under Sun but later opposed the CCP." },
+      { question: "What Japanese period saw rapid economic growth after war?", options: ["Edo Period", "Meiji Period", "Modern Japan", "Kamakura Period"], answer: 2, explanation: "Modern Japan rebuilt after war, becoming an economic superpower." },
+      { question: "What Chinese structure is a UNESCO World Heritage Site?", options: ["Forbidden City", "Great Wall", "Terracotta Army", "Silk Road"], answer: 1, explanation: "The Great Wall is a UNESCO site, symbolizing Chinese ingenuity." },
+      { question: "What Japanese warrior class protected villages?", options: ["Shoguns", "Samurai", "Daimyo", "Emperors"], answer: 1, explanation: "Samurai were warriors who protected Japan, following the Bushido code." },
+      { question: "What Chinese dynasty saw the Terracotta Army built?", options: ["Qin Dynasty", "Han Dynasty", "Tang Dynasty", "Ming Dynasty"], answer: 0, explanation: "The Qin Dynasty built the Terracotta Army to guard the first emperor." }
+    ];
+
+    // Shuffle questions at quiz start
+    let questions = shuffleArray([...originalQuestions]);
+
+    let currentQuestion = 0;
+    let score = 0;
+    let answers = new Array(questions.length).fill(null);
+    let timer;
+    let timeLeft = 45;
+
+    const startScreen = document.getElementById('start-screen');
+    const quizScreen = document.getElementById('quiz-screen');
+    const resultsScreen = document.getElementById('results-screen');
+    const questionNumber = document.getElementById('question-number');
+    const questionText = document.getElementById('question-text');
+    const optionsDiv = document.getElementById('options');
+    const explanationDiv = document.getElementById('explanation');
+    const timerDisplay = document.getElementById('timer');
+    const timerProgress = document.getElementById('timer-progress');
+    const backBtn = document.getElementById('back-btn');
+    const nextBtn = document.getElementById('next-btn');
+    const emailProgressBtn = document.getElementById('email-progress-btn');
+    const startBtn = document.getElementById('start-btn');
+    const scoreDisplay = document.getElementById('score');
+    const percentageDisplay = document.getElementById('percentage');
+    const emailResultsBtn = document.getElementById('email-results-btn');
+
+    function startTimer() {
+      timeLeft = 45;
+      timerDisplay.textContent = timeLeft;
+      timerProgress.style.width = '100%';
+      timer = setInterval(() => {
+        timeLeft--;
+        timerDisplay.textContent = timeLeft;
+        timerProgress.style.width = `${(timeLeft / 45) * 100}%`;
+        if (timeLeft <= 0) {
+          clearInterval(timer);
+          lockQuestion();
+          showExplanation();
+          highlightAnswers();
+        }
+      }, 1000);
+    }
+
+    function lockQuestion() {
+      document.querySelectorAll('.option-btn').forEach(btn => btn.disabled = true);
+    }
+
+    function highlightAnswers() {
+      const q = questions[currentQuestion];
+      const buttons = document.querySelectorAll('.option-btn');
+      buttons.forEach((btn, index) => {
+        if (index === q.answer) {
+          btn.classList.add('correct');
+        } else if (index === answers[currentQuestion] && index !== q.answer) {
+          btn.classList.add('wrong');
+        }
+      });
+    }
+
+    function showExplanation() {
+      const q = questions[currentQuestion];
+      explanationDiv.textContent = q.explanation;
+      explanationDiv.classList.remove('hidden');
+    }
+
+    function loadQuestion() {
+      const q = questions[currentQuestion];
+      // Shuffle options for this question
+      const optionsWithIndices = q.options.map((option, index) => ({ option, index }));
+      const shuffledOptions = shuffleArray([...optionsWithIndices]);
+      const newOptions = shuffledOptions.map(item => item.option);
+      const newAnswerIndex = shuffledOptions.findIndex(item => item.index === q.answer);
+      q.currentOptions = newOptions; // Store shuffled options
+      q.currentAnswer = newAnswerIndex; // Update answer index for this instance
+
+      questionNumber.textContent = currentQuestion + 1;
+      questionText.textContent = q.question;
+      optionsDiv.innerHTML = '';
+      q.currentOptions.forEach((option, index) => {
+        const btn = document.createElement('button');
+        btn.textContent = option;
+        btn.className = 'option-btn block w-full p-2 border rounded hover:bg-blue-100';
+        btn.disabled = answers[currentQuestion] !== null;
+        btn.onclick = () => {
+          clearInterval(timer);
+          answers[currentQuestion] = index;
+          if (index === q.currentAnswer) score++;
+          lockQuestion();
+          highlightAnswers();
+          showExplanation();
+        };
+        optionsDiv.appendChild(btn);
+      });
+      if (answers[currentQuestion] !== null) {
+        showExplanation();
+        highlightAnswers();
+        lockQuestion();
+      } else {
+        startTimer();
+      }
+      backBtn.disabled = currentQuestion === 0;
+      nextBtn.disabled = currentQuestion === questions.length - 1 && answers[currentQuestion] !== null;
+    }
+
+    function showResults() {
+      quizScreen.classList.add('hidden');
+      resultsScreen.classList.remove('hidden');
+      scoreDisplay.textContent = score;
+      percentageDisplay.textContent = ((score / questions.length) * 100).toFixed(2);
+    }
+
+    function sendEmail(type) {
+      let body = `Quiz Progress for ${document.getElementById('name-input').value}\n`;
+      if (type === 'progress') {
+        body += `Current Question: ${currentQuestion + 1}\nScore so far: ${score}/${currentQuestion + 1}\n`;
+      } else {
+        body += `Final Score: ${score}/70\nPercentage: ${((score / 70) * 100).toFixed(2)}%\n`;
+      }
+      // Simulated email (replace with actual email API in production)
+      console.log(`Email sent to balaswamysm@gmail.com: ${body}`);
+      alert('Progress emailed! (Simulated)');
+    }
+
+    startBtn.onclick = () => {
+      const name = document.getElementById('name-input').value;
+      const email = document.getElementById('email-input').value;
+      if (!name || !email) {
+        alert('Please enter name and email.');
+        return;
+      }
+      if (localStorage.getItem(`quiz_${name}`)) {
+        alert('This name has already taken the quiz.');
+        return;
+      }
+      localStorage.setItem(`quiz_${name}`, 'taken');
+      // Shuffle questions at start
+      questions = shuffleArray([...originalQuestions]);
+      answers = new Array(questions.length).fill(null);
+      score = 0;
+      currentQuestion = 0;
+      startScreen.classList.add('hidden');
+      quizScreen.classList.remove('hidden');
+      loadQuestion();
+    };
+
+    backBtn.onclick = () => {
+      if (currentQuestion > 0) {
+        currentQuestion--;
+        clearInterval(timer);
+        loadQuestion();
+      }
+    };
+
+    nextBtn.onclick = () => {
+      if (currentQuestion < questions.length - 1) {
+        currentQuestion++;
+        clearInterval(timer);
+        loadQuestion();
+      } else if (answers[currentQuestion] !== null) {
+        showResults();
+      }
+    };
+
+    emailProgressBtn.onclick = () => sendEmail('progress');
+    emailResultsBtn.onclick = () => sendEmail('results');
+  </script>
+</body>
+</html>
